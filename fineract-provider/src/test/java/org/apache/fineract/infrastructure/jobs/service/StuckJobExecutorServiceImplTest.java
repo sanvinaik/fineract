@@ -20,6 +20,8 @@ package org.apache.fineract.infrastructure.jobs.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.inOrder;
+import org.mockito.InOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -142,6 +144,29 @@ public class StuckJobExecutorServiceImplTest {
         assertThat(failed).isZero();
         assertThat(statusOf(liveWorker)).isEqualTo("STARTED");
         assertThat(jobExecutionRepository.getActivePartitionsCount(jobExecutionId, PARTITIONER_STEP)).isEqualTo(1L);
+    }
+
+    @Test
+    public void stuckTaskletJobIsRecoveredBeforeRestart() throws Exception {
+        String taskletJobName = "TEST_TASKLET_JOB";
+        long instanceId = nextId++;
+        long executionId = nextId++;
+        jdbc.update("INSERT INTO BATCH_JOB_INSTANCE (JOB_INSTANCE_ID, VERSION, JOB_NAME, JOB_KEY) VALUES (?, 0, ?, ?)", instanceId,
+                taskletJobName, "key" + instanceId);
+        jdbc.update("""
+                INSERT INTO BATCH_JOB_EXECUTION (JOB_EXECUTION_ID, VERSION, JOB_INSTANCE_ID, CREATE_TIME, START_TIME, STATUS, LAST_UPDATED)
+                VALUES (?, 0, ?, ?, ?, 'STARTED', ?)
+                """, executionId, instanceId, minutesAgo(40), minutesAgo(40), minutesAgo(40));
+        insertStep(executionId, "taskletStep", "STARTED", minutesAgo(40));
+
+        JobExecution recoveredExecution = mock(JobExecution.class);
+        when(jobOperator.recover(any(JobExecution.class))).thenReturn(recoveredExecution);
+
+        service.resumeStuckJob(taskletJobName);
+
+        InOrder inOrder = inOrder(jobOperator);
+        inOrder.verify(jobOperator).recover(any(JobExecution.class));
+        inOrder.verify(jobOperator).restart(recoveredExecution);
     }
 
     private LocalDateTime minutesAgo(long minutes) {

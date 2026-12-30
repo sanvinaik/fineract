@@ -62,7 +62,9 @@ public class StuckJobExecutorServiceImpl implements StuckJobExecutorService {
 
     private void handleStuckTaskletJob(Long stuckJobId) {
         try {
-            jobOperator.restart(getJobExecutionOrFail(stuckJobId));
+            JobExecution jobExecution = getJobExecutionOrFail(stuckJobId);
+            JobExecution recoveredExecution = jobOperator.recover(jobExecution);
+            jobOperator.restart(recoveredExecution);
         } catch (Exception e) {
             throw new RuntimeException("Exception while handling a stuck job", e);
         }
